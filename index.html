@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>نظام حضور الموظفين — QR</title>
+
+  <!-- مكتبة مسح QR -->
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <!-- (اختياري) توليد QR داخل الصفحة -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#f5f6fa; --fg:#222; --brand:#005b96; --muted:#7a8aa0; --card:#fff; --ok:#19a974; --warn:#f59e0b; --err:#ef4444; --shadow:0 2px 12px rgba(0,0,0,.08);
+    }
+    .dark{
+      --bg:#12131a; --fg:#f2f2f2; --brand:#7db7ff; --muted:#a8b3c7; --card:#191b24; --shadow:0 2px 12px rgba(0,0,0,.4);
+    }
+    body{margin:0;font-family:"Tajawal",system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--fg)}
+    header,footer{background:var(--brand);color:#fff;padding:12px 16px;text-align:center}
+    h1{margin:6px 0;font-size:20px}
+    .container{max-width:1100px;margin:18px auto;padding:0 12px}
+    .grid{display:grid;gap:12px}
+    @media(min-width:900px){.grid-3{grid-template-columns:1.2fr 1fr 1fr}}
+    .card{background:var(--card);box-shadow:var(--shadow);border-radius:14px;padding:14px}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .spacer{flex:1}
+    label{display:block;margin-bottom:6px;color:var(--muted);font-size:14px}
+    input,select,button{font:inherit}
+    input,select{padding:10px;border:1px solid #d6dbe3;border-radius:10px;background:transparent;color:var(--fg)}
+    .dark input,.dark select{border-color:#2a3240}
+    button{padding:10px 14px;border:0;border-radius:12px;cursor:pointer;background:#0078d7;color:#fff;transition:.2s}
+    button:hover{filter:brightness(.95)}
+    .btn-ghost{background:transparent;border:1px solid #3a82d1;color:#3a82d1}
+    .btn-ok{background:var(--ok)}
+    .btn-warn{background:var(--warn)}
+    .btn-err{background:var(--err)}
+    table{width:100%;border-collapse:collapse;margin-top:10px}
+    th,td{border-bottom:1px solid #e7eaf0;padding:10px;text-align:center}
+    .dark th,.dark td{border-color:#2a3240}
+    th{background:rgba(0,0,0,.04)}
+    .dark th{background:rgba(255,255,255,.05)}
+    .chip{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px}
+    .chip-in{background:rgba(25,169,116,.12);color:var(--ok)}
+    .chip-out{background:rgba(239,68,68,.12);color:var(--err)}
+    .muted{color:var(--muted)}
+    #reader{width:360px;max-width:100%;margin:auto;border-radius:12px;overflow:hidden}
+    .stat{display:flex;gap:10px;align-items:center}
+    .stat .num{font-size:26px;font-weight:700}
+    .stat small{color:var(--muted)}
+    .kbd{border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-size:12px}
+    .dark .kbd{border-color:#334155}
+    .hint{font-size:12px;color:var(--muted)}
+    .success-row{background:rgba(25,169,116,.08)}
+    .late{color:var(--warn);font-weight:600}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row" style="justify-content:center;gap:14px">
+      <h1>نظام حضور الموظفين — مسح QR</h1>
+      <button id="themeBtn" class="btn-ghost">🌙 / ☀️</button>
+    </div>
+  </header>
+
+  <div class="container grid grid-3">
+    <!-- الماسح -->
+    <section class="card">
+      <h3>📷 الماسح</h3>
+      <p class="muted">وجّه الكاميرا نحو رمز الموظف.</p>
+      <div id="reader"></div>
+      <div class="row" style="justify-content:center;margin-top:10px;gap:8px">
+        <button id="switchCam" class="btn-ghost">تبديل الكاميرا</button>
+        <button id="stopScan" class="btn-warn">إيقاف</button>
+        <button id="startScan" class="btn-ok">تشغيل</button>
+      </div>
+      <p class="hint">صيغة QR المدعومة: نص = دخول، أو JSON مثل:
+        <span class="kbd">{ "type":"OUT","id":"EMP001","name":"نور" }</span>
+      </p>
+    </section>
+
+    <!-- الإحصاءات والإعدادات -->
+    <section class="card">
+      <h3>📊 اليوم</h3>
+      <div class="stat"><span>الحاضرون:</span><span id="present" class="num">0</span></div>
+      <div class="stat"><span>المتأخرون:</span><span id="late" class="num">0</span></div>
+      <div class="stat"><span>آخر عملية:</span><span id="lastOp" class="num">—</span></div>
+      <hr/>
+      <h4>⚙️ إعدادات الدوام</h4>
+      <label>بداية الدوام</label>
+      <input type="time" id="startTime" />
+      <label>نهاية الدوام</label>
+      <input type="time" id="endTime" />
+      <label>دقائق السماح</label>
+      <input type="number" id="grace" min="0" value="10"/>
+      <div class="row" style="margin-top:8px;gap:8px">
+        <button id="saveSettings" class="btn-ok">حفظ الإعدادات</button>
+        <button id="resetToday" class="btn-err">حذف سجلات اليوم</button>
+      </div>
+      <p class="hint">يُحفظ كل شيء تلقائيًا في المتصفح (LocalStorage).</p>
+    </section>
+
+    <!-- توليد QR (اختياري) -->
+    <section class="card">
+      <h3>🧩 توليد QR للموظف (اختياري)</h3>
+      <label>الاسم</label>
+      <input id="empName" placeholder="مثال: نور حميد"/>
+      <label>المعرّف (ID)</label>
+      <input id="empId" placeholder="مثال: EMP001"/>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button id="makeIN" class="btn-ok">توليد QR دخول</button>
+        <button id="makeOUT" class="btn-warn">توليد QR خروج</button>
+      </div>
+      <div id="qrBox" style="display:grid;place-items:center;margin-top:10px"></div>
+      <p class="hint">يمكنك طباعة الرمز للموظف. يُضمّن النوع (IN/OUT) مع الاسم وID.</p>
+    </section>
+  </div>
+
+  <div class="container card">
+    <div class="row" style="align-items:center">
+      <h3>📋 سجل الحضور</h3>
+      <div class="spacer"></div>
+      <button id="exportCsv" class="btn-ghost">تنزيل CSV</button>
+      <button id="clearAll" class="btn-err">حذف كل السجلات</button>
+    </div>
+    <table id="logTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>الوقت</th>
+          <th>الموظف</th>
+          <th>المعرف</th>
+          <th>العملية</th>
+          <th>تأخير</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <footer>© 2025 — نظام حضور | تصميم: نور حميد</footer>
+
+<script>
+(function(){
+  // ========= أدوات بسيطة =========
+  const $ = sel => document.querySelector(sel);
+  const now = () => new Date();
+  const todayKey = () => new Date().toISOString().slice(0,10); // YYYY-MM-DD
+
+  // ========= حالة التطبيق =========
+  let state = {
+    logs: load('logs') || {},          // { 'YYYY-MM-DD': [ {ts,name,id,type,isLate} ] }
+    settings: load('settings') || {
+      start: '09:00', end:'17:00', grace: 10, theme: 'light'
+    },
+    lastScan: {}                       // { id: timestamp } لمنع التكرار السريع
+  };
+
+  // ========= تهيئة الواجهة =========
+  // وقت الدوام
+  $('#startTime').value = state.settings.start;
+  $('#endTime').value   = state.settings.end;
+  $('#grace').value     = state.settings.grace;
+
+  // ثيم
+  if(state.settings.theme === 'dark'){ document.body.classList.add('dark'); }
+  $('#themeBtn').onclick = ()=>{
+    document.body.classList.toggle('dark');
+    state.settings.theme = document.body.classList.contains('dark') ? 'dark' : 'light';
+    save('settings', state.settings);
+  };
+
+  // أصوات
+  const sOK = new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+  const sERR = new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+
+  // ========= حفظ/تحميل =========
+  function save(k,v){ localStorage.setItem(k, JSON.stringify(v)); }
+  function load(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch{ return null; } }
+
+  function logsToday(){ return state.logs[todayKey()] || []; }
+  function setLogsToday(arr){ state.logs[todayKey()] = arr; save('logs', state.logs); }
+
+  // ========= حساب التأخير =========
+  function isLate(ts){
+    const grace = Number(state.settings.grace||0);
+    const [h,m] = state.settings.start.split(':').map(Number);
+    const start = new Date(ts); start.setHours(h, m+grace, 0, 0);
+    return ts > start;
+  }
+
+  // ========= منع التكرار السريع =========
+  function isDuplicate(id){
+    const last = state.lastScan[id] || 0;
+    const t = Date.now();
+    if (t - last < 5000) return true; // 5 ثوانٍ
+    state.lastScan[id] = t;
+    return false;
+  }
+
+  // ========= عرض الجدول =========
+  function renderTable(){
+    const tbody = $('#logTable tbody');
+    tbody.innerHTML = '';
+    const data = logsToday();
+    data.forEach((r,i)=>{
+      const tr = document.createElement('tr');
+      if(r.type==='IN') tr.classList.add('success-row');
+      tr.innerHTML = `
+        <td>${i+1}</td>
+        <td>${new Date(r.ts).toLocaleString()}</td>
+        <td>${r.name||'—'}</td>
+        <td>${r.id||'—'}</td>
+        <td><span class="chip ${r.type==='IN'?'chip-in':'chip-out'}">${r.type==='IN'?'دخول':'خروج'}</span></td>
+        <td>${r.type==='IN' ? (r.isLate?'<span class="late">متأخر</span>':'—') : '—'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+    // إحصاءات
+    $('#present').textContent = data.filter(x=>x.type==='IN').length;
+    $('#late').textContent    = data.filter(x=>x.type==='IN' && x.isLate).length;
+    $('#lastOp').textContent  = data.length ? (data.at(-1).type==='IN'?'دخول':'خروج') : '—';
+  }
+
+  // ========= إضافة سجل =========
+  function addLog({name,id,type}){
+    // منع تكرار سريع
+    if(id && isDuplicate(id)){
+      sERR.play();
+      return;
+    }
+    const ts = now();
+    const record = {
+      ts, name: name || '', id: id || '', type: (type==='OUT'?'OUT':'IN')
+    };
+    if(record.type==='IN'){ record.isLate = isLate(ts); }
+
+    const arr = logsToday();
+    arr.push(record);
+    setLogsToday(arr);
+    renderTable();
+    sOK.play();
+  }
+
+  // ========= تحليل محتوى QR =========
+  function parsePayload(txt){
+    try{
+      const obj = JSON.parse(txt);
+      // نتوقع {type:'IN'|'OUT', id:'EMP001', name:'نور'}
+      if(typeof obj === 'object' && (obj.type==='IN' || obj.type==='OUT')){
+        return { name: obj.name || '', id: obj.id || '', type: obj.type };
+      }
+    }catch(e){
+      // نص بسيط = دخول باسم النص، بدون ID
+      return { name: txt.trim(), id:'', type:'IN' };
+    }
+    // fallback
+    return { name: String(txt).trim(), id:'', type:'IN' };
+  }
+
+  // ========= html5-qrcode =========
+  let html5QrCode = null;
+  let cameras = [];
+  let camIndex = 0;
+  const qrBox = { width: 250, height: 250 };
+
+  async function initCameras(){
+    cameras = await Html5Qrcode.getCameras();
+    if(!cameras || !cameras.length) throw new Error('لا توجد كاميرا متاحة');
+    camIndex = 0;
+  }
+
+  async function start(){
+    try{
+      if(!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+      if(!cameras.length) await initCameras();
+
+      await html5QrCode.start(
+        cameras[camIndex].id,
+        { fps: 10, qrbox: qrBox },
+        onScanSuccess,
+        onScanFailure
+      );
+    }catch(err){
+      console.error(err);
+      sERR.play();
+      alert('تعذر تشغيل الكاميرا: '+ err);
+    }
+  }
+
+  async function stop(){
+    if(html5QrCode && html5QrCode.isScanning){
+      await html5QrCode.stop();
+    }
+  }
+
+  async function switchCamera(){
+    if(!cameras.length) return;
+    camIndex = (camIndex + 1) % cameras.length;
+    if(html5QrCode && html5QrCode.isScanning){
+      await stop();
+      await start();
+    }
+  }
+
+  function onScanSuccess(decodedText){
+    const payload = parsePayload(decodedText);
+    addLog(payload);
+  }
+
+  function onScanFailure(){ /* تجاهل محاولات فاشلة متوقعة */ }
+
+  // أزرار الماسح
+  $('#startScan').onclick = start;
+  $('#stopScan').onclick = stop;
+  $('#switchCam').onclick = switchCamera;
+
+  // تشغيل تلقائي عند فتح الصفحة (إن توفرت إذونات)
+  start().catch(()=>{/* قد يرفض المتصفح الإذن حتى ينقر المستخدم */});
+
+  // ========= إعدادات =========
+  $('#saveSettings').onclick = ()=>{
+    state.settings.start = $('#startTime').value || '09:00';
+    state.settings.end   = $('#endTime').value   || '17:00';
+    state.settings.grace = Number($('#grace').value || 0);
+    save('settings', state.settings);
+    renderTable();
+  };
+
+  $('#resetToday').onclick = ()=>{
+    setLogsToday([]);
+    renderTable();
+  };
+
+  // ========= توليد CSV =========
+  $('#exportCsv').onclick = ()=>{
+    const data = logsToday();
+    const rows = [
+      ['#','timestamp','local_time','name','id','type','is_late']
+    ];
+    data.forEach((r,i)=>{
+      rows.push([
+        i+1,
+        new Date(r.ts).toISOString(),
+        new Date(r.ts).toLocaleString(),
+        r.name||'',
+        r.id||'',
+        r.type,
+        r.type==='IN' ? (r.isLate?'late':'on_time') : ''
+      ]);
+    });
+    const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `attendance_${todayKey()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // ========= حذف كل السجلات =========
+  $('#clearAll').onclick = ()=>{
+    if(confirm('سيتم حذف جميع السجلات لكل الأيام. هل أنت متأكد/ة؟')){
+      state.logs = {};
+      save('logs', state.logs);
+      renderTable();
+    }
+  };
+
+  // ========= توليد QR (اختياري) =========
+  function makeQR(type){
+    const name = $('#empName').value.trim();
+    const id   = $('#empId').value.trim();
+    if(!name || !id){ alert('أدخل الاسم والمعرّف'); return; }
+    const payload = JSON.stringify({type, id, name});
+    $('#qrBox').innerHTML = '';
+    const q = document.createElement('div');
+    new QRCode(q, { text: payload, width: 200, height: 200 });
+    $('#qrBox').appendChild(q);
+
+    // رابط تنزيل
+    setTimeout(()=>{
+      const img = q.querySelector('img') || q.querySelector('canvas');
+      if(img){
+        const a = document.createElement('a');
+        a.textContent = 'تنزيل الرمز';
+        a.style.marginTop = '8px';
+        a.className = 'btn-ghost';
+        a.download = `${id}_${type}.png`;
+        a.href = img.tagName==='CANVAS' ? img.toDataURL('image/png') : img.src;
+        $('#qrBox').appendChild(a);
+      }
+    }, 50);
+  }
+  $('#makeIN').onclick  = ()=> makeQR('IN');
+  $('#makeOUT').onclick = ()=> makeQR('OUT');
+
+  // ========= بدءي =========
+  renderTable();
+})();
+</script>
+</body>
+</html>
